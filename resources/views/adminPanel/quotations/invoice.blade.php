@@ -224,7 +224,28 @@
                                             class="img-fluid" width="50px">
                                     @endif
                                 </td>
-                                <td>{{ $qItem->product->name }}</td>
+                                <td>
+                                    <div><strong>{{ $qItem->product->name }}</strong></div>
+                                    @if (!empty($qItem->selected_attributes) && is_array($qItem->selected_attributes))
+                                        <div style="font-size: 10px; color: #555; margin-top: 3px;">
+                                            @if(!empty($qItem->selected_attributes['pack_size']))
+                                                <span style="display: inline-block; padding: 1px 4px; background: #eee; border-radius: 3px; margin-right: 3px;">Pack: {{ $qItem->selected_attributes['pack_size'] }}</span>
+                                            @endif
+                                            @if(!empty($qItem->selected_attributes['size']))
+                                                <span style="display: inline-block; padding: 1px 4px; background: #eee; border-radius: 3px; margin-right: 3px;">Size: {{ $qItem->selected_attributes['size'] }}</span>
+                                            @endif
+                                            @if(!empty($qItem->selected_attributes['lid_name']))
+                                                <span style="display: inline-block; padding: 1px 4px; background: #e6f4f3; color: #1E7773; border-radius: 3px; margin-right: 3px;">Lid: {{ $qItem->selected_attributes['lid_name'] }}</span>
+                                            @endif
+                                            @if(!empty($qItem->selected_attributes['color']))
+                                                <span style="display: inline-block; padding: 1px 4px; background: #eee; border-radius: 3px; margin-right: 3px;">Color: {{ $qItem->selected_attributes['color'] }}</span>
+                                            @endif
+                                            @if(!empty($qItem->selected_attributes['option']))
+                                                <span style="display: inline-block; padding: 1px 4px; background: #eee; border-radius: 3px; margin-right: 3px;">Option: {{ $qItem->selected_attributes['option'] }}</span>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </td>
                                 <td>{{ $qItem->brand->name ?? 'N/A' }}</td>
                                 <td>{{ $qItem->productVariant->variant->pack_size ?? 'N/A' }}</td>
                                 <td class="itemPrice">{{ $qItem->price }}</td>

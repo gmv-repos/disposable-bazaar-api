@@ -20,6 +20,11 @@ class QuotationItem extends Model
         'price',
         'discount',
         'total',
+        'selected_attributes',
+    ];
+
+    protected $casts = [
+        'selected_attributes' => 'array',
     ];
 
     public function quotation()

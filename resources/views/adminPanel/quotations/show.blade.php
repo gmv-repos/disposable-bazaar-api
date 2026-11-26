@@ -63,7 +63,38 @@
                                                                 alt="Product Image" class="img-fluid" width="50px">
                                                         @endif
                                                     </td>
-                                                    <td>{{ $qItem->product?->name }}</td>
+                                                    <td>
+                                                        <div class="fw-bold">{{ $qItem->product?->name }}</div>
+                                                        @if (!empty($qItem->selected_attributes) && is_array($qItem->selected_attributes))
+                                                            <div class="selected-attrs mt-1 d-flex flex-wrap gap-1">
+                                                                @if(!empty($qItem->selected_attributes['pack_size']))
+                                                                    <span class="badge" style="font-size: 11px; background-color: #f8f9fa; color: #212529; border: 1px solid #dee2e6;">
+                                                                        <strong>Pack:</strong> {{ $qItem->selected_attributes['pack_size'] }}
+                                                                    </span>
+                                                                @endif
+                                                                @if(!empty($qItem->selected_attributes['size']))
+                                                                    <span class="badge" style="font-size: 11px; background-color: #f8f9fa; color: #212529; border: 1px solid #dee2e6;">
+                                                                        <strong>Size:</strong> {{ $qItem->selected_attributes['size'] }}
+                                                                    </span>
+                                                                @endif
+                                                                @if(!empty($qItem->selected_attributes['lid_name']))
+                                                                    <span class="badge" style="font-size: 11px; color: #1E7773; background-color: #e6f4f3; border: 1px solid #a3d9d6 !important;">
+                                                                        <strong>Lid:</strong> {{ $qItem->selected_attributes['lid_name'] }}
+                                                                    </span>
+                                                                @endif
+                                                                @if(!empty($qItem->selected_attributes['color']))
+                                                                    <span class="badge" style="font-size: 11px; background-color: #f8f9fa; color: #212529; border: 1px solid #dee2e6;">
+                                                                        <strong>Color:</strong> {{ $qItem->selected_attributes['color'] }}
+                                                                    </span>
+                                                                @endif
+                                                                @if(!empty($qItem->selected_attributes['option']))
+                                                                    <span class="badge" style="font-size: 11px; background-color: #f8f9fa; color: #212529; border: 1px solid #dee2e6;">
+                                                                        <strong>Option:</strong> {{ $qItem->selected_attributes['option'] }}
+                                                                    </span>
+                                                                @endif
+                                                            </div>
+                                                        @endif
+                                                    </td>
                                                     <td>{{ $qItem->brand->name ?? 'N/A' }}</td>
                                                     <td>{{ $qItem->productVariant->variant->pack_size ?? 'N/A' }}</td>
                                                     <td class="itemPrice">{{ $qItem->price }}</td>

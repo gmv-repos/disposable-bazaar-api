@@ -167,9 +167,132 @@ class PosController extends Controller
         return $data;
     }
 
+    public function getProductAttributes(Request $request)
+    {
+        $productId = $request->input('product_id');
+        $product = Product::with([
+            'brand',
+            'productCategory',
+            'productSubcategory',
+            'productVariants' => function ($q) {
+                $q->where('status', 1)->with(['variant', 'brand', 'variantSizes.size']);
+            },
+            'productLidOptions.lidOption',
+            'productOptions.size',
+            'productOptions.option',
+        ])->find($productId);
+
+        if (!$product) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Product not found',
+            ], 404);
+        }
+
+        // Fallback: If product has no lid options directly attached, check parent product if exists
+        if ($product->productLidOptions->isEmpty() && $product->parent_product_id) {
+            $parent = Product::with('productLidOptions.lidOption')->find($product->parent_product_id);
+            if ($parent && $parent->productLidOptions->isNotEmpty()) {
+                $product->setRelation('productLidOptions', $parent->productLidOptions);
+            }
+        }
+
+        $variants = $product->productVariants->map(function ($pv) {
+            $packSize = $pv->variant->pack_size ?? 1;
+            $price = (float)($pv->price ?? 0);
+            $ppPrice = (float)($pv->price_per_peice ?? ($packSize > 0 ? $price / $packSize : $price));
+            return [
+                'id' => $pv->id,
+                'name' => $pv->variant->name ?? ('Pack ' . $packSize),
+                'pack_size' => $packSize,
+                'price' => $price,
+                'price_per_piece' => $ppPrice,
+                'brand_id' => $pv->brand_id,
+                'brand_name' => $pv->brand->name ?? null,
+                'sizes' => $pv->variantSizes->map(function ($vs) {
+                    return [
+                        'id' => $vs->size_id,
+                        'size' => $vs->size->size ?? '',
+                        'description' => $vs->description ?? '',
+                    ];
+                })->values(),
+            ];
+        })->values();
+
+        $lids = $product->productLidOptions->map(function ($plo) {
+            return [
+                'id' => $plo->id,
+                'lid_option_id' => $plo->lid_option_id,
+                'name' => $plo->lidOption->name ?? 'Lid',
+                'price' => (float)($plo->price ?? 0),
+                'image' => $plo->lidOption->image ?? null,
+            ];
+        })->values();
+
+        $options = $product->productOptions->map(function ($po) {
+            return [
+                'id' => $po->id,
+                'size' => $po->size->size ?? null,
+                'option' => $po->option->name ?? null,
+                'price' => (float)($po->options_price ?? 0),
+            ];
+        })->values();
+
+        $hasVariantSizes = $variants->contains(function ($v) {
+            return !empty($v['sizes']) && count($v['sizes']) > 0;
+        });
+
+        // Determine if product has any selectable attribute groups
+        $hasAttributes = ($variants->count() > 0) || ($lids->count() > 0) || !empty($product->color) || !empty($product->size) || ($options->count() > 0);
+
+        // Determine brand name (from brand relation or first variant brand)
+        $brandName = $product->brand->name ?? ($variants->first()['brand_name'] ?? 'Disposable Bazaar');
+
+        return response()->json([
+            'status' => 'success',
+            'success' => true,
+            'has_attributes' => $hasAttributes,
+            'product' => [
+                'id' => $product->id,
+                'name' => $product->name,
+                'code' => $product->code,
+                'image' => asset($product->image_path ?: 'assets/adminPanel/images/dummy.png'),
+                'color' => $product->color,
+                'size' => $product->size,
+                'unit_type' => $product->unit_type,
+                'current_sale_price' => (float)($product->current_sale_price ?? 0),
+                'brand_id' => $product->brand_id,
+                'brand_name' => $brandName,
+                'category_name' => $product->productCategory->name ?? null,
+                'subcategory_name' => $product->productSubcategory->name ?? null,
+                'available_quantity' => (float)($product->available_quantity ?? 0),
+                'stock_status' => $product->stock_status ?? 1,
+            ],
+            'variants' => $variants,
+            'has_variant_sizes' => $hasVariantSizes,
+            'lids' => $lids,
+            'options' => $options,
+        ]);
+    }
+
     public function sellItemGet(Request $request)
     {
-        $productinfo = Product::find($request->product_id);
+        $productinfo = Product::with([
+            'productVariants.variant',
+            'productVariants.brand',
+            'productVariants.variantSizes.size',
+            'productLidOptions.lidOption',
+            'productOptions.size',
+            'productOptions.option',
+            'brand'
+        ])->find($request->product_id);
+
+        if (!$productinfo) {
+            return response()->json([
+                'error' => 'Product not found'
+            ]);
+        }
+
         $discount = 0;
         if ($productinfo->discount_type == 0) {
             $discount = $productinfo->discount;
@@ -183,15 +306,62 @@ class PosController extends Controller
             ['product_id', '=', $request->product_id],
         ])->get();
 
-        // if ($request->type != 'saleOrder' && $productinfo->available_quantity <= 0) {
-        //     return response()->json([
-        //         'error' => 'This Product is Out of Stock'
-        //     ]);
-        // }
-
         $brandList = Stock::with('brand')->where('product_id', $productinfo->id)->get();
+        if ($brandList->isEmpty()) {
+            $brandList = DB::table('brands')->where('status', 1)->get();
+        }
 
-        $data = compact('productinfo', 'discount', 'productVariants', 'brandList');
+        $selectedVariantId = $request->input('variant_id');
+        $selectedBrandId = $request->input('brand_id');
+        $initialQty = (int)$request->input('qty', 1);
+        if ($initialQty <= 0) $initialQty = 1;
+
+        $selectedAttributes = $request->input('attributes', []);
+        if (is_string($selectedAttributes)) {
+            $selectedAttributes = json_decode($selectedAttributes, true) ?: [];
+        }
+
+        $selectedAttributesJson = $request->input('attributes_json', '');
+        if (empty($selectedAttributesJson) && !empty($selectedAttributes)) {
+            $selectedAttributesJson = json_encode($selectedAttributes);
+        }
+
+        $selectedAttributesSummary = $request->input('attributes_summary', '');
+        $configKey = $request->input('config_key', '');
+
+        // Price calculation
+        $calculatedPrice = 0;
+        if ($request->has('price') && is_numeric($request->price)) {
+            $calculatedPrice = (float)$request->price;
+        } elseif ($selectedVariantId && $selectedVariantId !== 'custom') {
+            $chosenVariant = $productVariants->firstWhere('id', $selectedVariantId);
+            if ($chosenVariant) {
+                $basePrice = (float)($chosenVariant->price ?? 0);
+                $packSize = (float)($chosenVariant->variant->pack_size ?? 1);
+                $lidExtra = 0;
+                if (!empty($selectedAttributes['lid_price'])) {
+                    $lidExtra = (float)$selectedAttributes['lid_price'] * $packSize;
+                }
+                $calculatedPrice = $basePrice + $lidExtra;
+            }
+        } elseif ($productinfo->current_sale_price) {
+            $calculatedPrice = (float)$productinfo->current_sale_price;
+        }
+
+        $data = compact(
+            'productinfo',
+            'discount',
+            'productVariants',
+            'brandList',
+            'selectedVariantId',
+            'selectedBrandId',
+            'initialQty',
+            'selectedAttributes',
+            'selectedAttributesJson',
+            'selectedAttributesSummary',
+            'configKey',
+            'calculatedPrice'
+        );
 
         return view('adminPanel.pos._pos_item_list', $data)->render();
     }
@@ -243,6 +413,8 @@ class PosController extends Controller
         $arrayItemSellVariants = $request->input('itemSellVariant', []);
         $arrayItemSellPrices = $request->input('itemSellPrice', []);
         $arrayItemQTYs = $request->input('itemQTY', []);
+        $arrayItemAttributesJson = $request->input('itemAttributesJson', []);
+        $arrayItemAttributesSummary = $request->input('itemAttributesSummary', []);
 
         $totalCost = $request->input('hiddenTotalCost', 0);
         $totalPayable = $request->input('hiddenTotalPayable', 0);
@@ -340,6 +512,18 @@ class PosController extends Controller
                 $productSell->unit_product_cost = 0;
                 $productSell->unit_sell_price = $unitProductSell;
                 $productSell->total_payable_amount = $unitProductSell * $itemQTY;
+
+                // Save selected attributes if provided
+                if (isset($arrayItemAttributesJson[$key]) && !empty($arrayItemAttributesJson[$key])) {
+                    $attrVal = $arrayItemAttributesJson[$key];
+                    if (is_string($attrVal)) {
+                        $attrVal = json_decode($attrVal, true) ?: $attrVal;
+                    }
+                    $productSell->selected_attributes = $attrVal;
+                } elseif (isset($arrayItemAttributesSummary[$key]) && !empty($arrayItemAttributesSummary[$key])) {
+                    $productSell->selected_attributes = ['summary' => $arrayItemAttributesSummary[$key]];
+                }
+
                 $productSell->save();
 
                 if (isset($arraySalesOrderItemIDs[$key])) {
@@ -656,9 +840,16 @@ class PosController extends Controller
             'total_cost' => $request->hiddenTotalCost,
         ]);
 
+        $arrayItemAttributesJson = $request->input('itemAttributesJson', []);
+
         foreach ($request->itemID as $index => $product_id) {
             $productVariantID =
                 $request->itemSellVariant[$index] == 'custom' ? null : $request->itemSellVariant[$index];
+
+            $attrVal = $arrayItemAttributesJson[$index] ?? null;
+            if (is_string($attrVal)) {
+                $attrVal = json_decode($attrVal, true) ?: $attrVal;
+            }
 
             SalesOrderItem::create([
                 'sales_order_id' => $order->id,
@@ -667,6 +858,7 @@ class PosController extends Controller
                 'brand_id' => $request->itemBrand[$index],
                 'sell_price' => $request->itemSellPrice[$index],
                 'quantity' => $request->itemQTY[$index],
+                'selected_attributes' => $attrVal,
             ]);
         }
 
@@ -690,5 +882,22 @@ class PosController extends Controller
         $customer = PosCustomer::with('area')->find($customer_id);
 
         return view('adminPanel.pos._getCustomerInfoHTML', compact('customer'))->render();
+    }
+
+    public function getSellDetails($id)
+    {
+        $sell = Sell::with(['customer', 'sellDetail.productInfo', 'sellDetail.productVariant.variant', 'sellDetail.productVariant.brand'])->find($id);
+        if (!$sell) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Order not found',
+            ], 404);
+        }
+
+        $html = view('adminPanel.pos._sell_details_modal_content', compact('sell'))->render();
+        return response()->json([
+            'status' => 'success',
+            'html' => $html,
+        ]);
     }
 }

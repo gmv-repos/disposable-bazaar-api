@@ -51,8 +51,9 @@ class QuotationController extends Controller
         $taxAmount = $request->input('taxAmount', 0);
         $discountType = $request->input('discountType', 0);
         $discountInput = $request->input('discountInput', 0);
-        $productVariantIds = $request->input('variantSelect', []);
-        $brandIds = $request->input('brandSelect', []);
+        $productVariantIds = $request->input('product_variant_ids', $request->input('variantSelect', []));
+        $brandIds = $request->input('brand_ids', $request->input('brandSelect', []));
+        $arrayItemAttributesJson = $request->input('itemAttributesJson', []);
 
         DB::beginTransaction();
 
@@ -69,6 +70,11 @@ class QuotationController extends Controller
 
                 $itemTotalPrice = $itemPrice * $itemQTY - $itemDiscount;
 
+                $attrVal = $arrayItemAttributesJson[$key] ?? null;
+                if (is_string($attrVal)) {
+                    $attrVal = json_decode($attrVal, true) ?: $attrVal;
+                }
+
                 $quotationItem = new QuotationItem();
 
                 $quotationItem->product_id = $product->id;
@@ -76,8 +82,9 @@ class QuotationController extends Controller
                 $quotationItem->price = $itemPrice;
                 $quotationItem->discount = $itemDiscount;
                 $quotationItem->total = $itemTotalPrice;
-                $quotationItem->product_variant_id = $productVariantIds[$key];
-                $quotationItem->brand_id = $brandIds[$key];
+                $quotationItem->product_variant_id = !empty($productVariantIds[$key]) && $productVariantIds[$key] !== 'custom' ? $productVariantIds[$key] : null;
+                $quotationItem->brand_id = $brandIds[$key] ?? null;
+                $quotationItem->selected_attributes = $attrVal;
 
                 $quotationItem->save();
 
@@ -149,8 +156,9 @@ class QuotationController extends Controller
         $productPrices = $request->input('hiddenProductPrices');
         $productQTYs = $request->input('hiddenProductQTYs');
         $productDiscounts = $request->input('hiddenProductDiscounts');
-        $productVariantIds = $request->product_variant_ids;
-        $brandIds = $request->brand_ids;
+        $productVariantIds = $request->input('product_variant_ids', $request->input('variantSelect', []));
+        $brandIds = $request->input('brand_ids', $request->input('brandSelect', []));
+        $arrayItemAttributesJson = $request->input('itemAttributesJson', []);
 
         $taxAmount = $request->input('taxAmount', 0);
 
@@ -175,6 +183,11 @@ class QuotationController extends Controller
 
                 $itemTotalPrice = $itemPrice * $itemQTY - $itemDiscount;
 
+                $attrVal = $arrayItemAttributesJson[$key] ?? null;
+                if (is_string($attrVal)) {
+                    $attrVal = json_decode($attrVal, true) ?: $attrVal;
+                }
+
                 $quotationItem = new QuotationItem();
                 $quotationItem->quotation_id = $quotation->id;
                 $quotationItem->product_id = $product->id;
@@ -182,8 +195,9 @@ class QuotationController extends Controller
                 $quotationItem->price = $itemPrice;
                 $quotationItem->discount = $itemDiscount;
                 $quotationItem->total = $itemTotalPrice;
-                $quotationItem->product_variant_id = $productVariantIds[$key];
-                $quotationItem->brand_id = $brandIds[$key];
+                $quotationItem->product_variant_id = !empty($productVariantIds[$key]) && $productVariantIds[$key] !== 'custom' ? $productVariantIds[$key] : null;
+                $quotationItem->brand_id = $brandIds[$key] ?? null;
+                $quotationItem->selected_attributes = $attrVal;
                 $quotationItem->save();
 
                 $quotationTotal += $itemTotalPrice;
@@ -274,6 +288,8 @@ class QuotationController extends Controller
             ];
             DB::table('transaction')->insert($tData);
 
+            $quotation = Quotation::with('quotationItems')->find($id);
+
             foreach ($request->product_id as $key => $product) {
                 $unitPyable = $request->product_variant_price[$key] - $request->product_discount[$key];
                 $productSell = new Sell_details();
@@ -286,6 +302,11 @@ class QuotationController extends Controller
                 $productSell->brand_id = $request->brand_id[$key];
                 $productSell->unit_sell_price = $request->product_variant_price[$key];
                 $productSell->total_payable_amount = $unitPyable * $request->sell_qty[$key];
+
+                if ($quotation && isset($quotation->quotationItems[$key])) {
+                    $productSell->selected_attributes = $quotation->quotationItems[$key]->selected_attributes;
+                }
+
                 $productSell->save();
             }
 
@@ -325,86 +346,117 @@ class QuotationController extends Controller
         $id = $request->id;
 
         $product = Product::with(['brand', 'productVariants.variant', 'productVariants'])->find($id);
+        if (!$product) {
+            return response()->json(['error' => 'Product not found'], 404);
+        }
+
         $brandList = DB::table('brands')->where('status', 1)->get();
 
-        // Get the first productVariant (as default)
-        $defaultVariant = $product->productVariants->first();
-        $defaultPrice = $defaultVariant ? $defaultVariant->price : 1;
-        $defaultQty = 1;
+        $selectedVariantId = $request->input('variant_id');
+        $selectedBrandId = $request->input('brand_id', $product->brand_id);
+        $qty = (int)$request->input('qty', 1);
+        if ($qty <= 0) $qty = 1;
+
+        $selectedAttributes = $request->input('attributes', []);
+        if (is_string($selectedAttributes)) {
+            $selectedAttributes = json_decode($selectedAttributes, true) ?: [];
+        }
+
+        $selectedAttributesJson = $request->input('attributes_json', '');
+        if (empty($selectedAttributesJson) && !empty($selectedAttributes)) {
+            $selectedAttributesJson = json_encode($selectedAttributes);
+        }
+
+        $configKey = $request->input('config_key', 'prod_' . $product->id . ($selectedVariantId ? '_v' . $selectedVariantId : ''));
+
+        // Price determination
+        if ($request->has('price') && is_numeric($request->price) && $request->price > 0) {
+            $unitPrice = (float)$request->price;
+        } elseif ($selectedVariantId && $selectedVariantId !== 'custom') {
+            $chosenVariant = $product->productVariants->firstWhere('id', $selectedVariantId);
+            $unitPrice = (float)($chosenVariant->price ?? 0);
+        } else {
+            $defaultVariant = $product->productVariants->first();
+            $unitPrice = $defaultVariant ? (float)$defaultVariant->price : (float)($product->current_sale_price ?? 0);
+        }
+
+        $itemTotal = $unitPrice * $qty;
+
+        // Build badges html
+        $badgesHtml = '';
+        if (!empty($selectedAttributes) && is_array($selectedAttributes)) {
+            $displayMap = [
+                'pack_size' => 'Pack',
+                'size' => 'Size',
+                'lid_name' => 'Lid',
+                'color' => 'Color',
+                'option' => 'Option'
+            ];
+            $badges = [];
+            foreach ($displayMap as $mKey => $mLabel) {
+                if (!empty($selectedAttributes[$mKey])) {
+                    $style = $mKey === 'lid_name' ? 'color: #1E7773; background-color: #e6f4f3; border: 1px solid #a3d9d6 !important;' : 'background-color: #f8f9fa; color: #212529; border: 1px solid #dee2e6;';
+                    $badges[] = '<span class="badge" style="font-size: 11px; ' . $style . '"><strong>' . $mLabel . ':</strong> ' . htmlspecialchars($selectedAttributes[$mKey]) . '</span>';
+                }
+            }
+            if (!empty($badges)) {
+                $badgesHtml = '<div class="selected-attrs mt-1 d-flex flex-wrap gap-1">' . implode('', $badges) . '</div>';
+            }
+        }
 
         $productRow =
             '
-
-            <tr class="bg-light text-dark rounded" productID="' .
-            $product->id .
-            '">
-
-                <input type="hidden" name="hiddenProductIDs[]" value="' .
-            $product->id .
-            '">
-                <input type="hidden" name="hiddenProductPrices[]" value="' .
-            $defaultPrice .
-            '">
-                <input type="hidden" name="hiddenProductQTYs[]" value="' .
-            $defaultQty .
-            '">
+            <tr class="bg-light text-dark rounded quotationItemRow" productID="' . $product->id . '" data-config-key="' . htmlspecialchars($configKey) . '">
+                <input type="hidden" name="hiddenProductIDs[]" value="' . $product->id . '">
+                <input type="hidden" name="hiddenProductPrices[]" value="' . $unitPrice . '">
+                <input type="hidden" name="hiddenProductQTYs[]" value="' . $qty . '">
                 <input type="hidden" name="hiddenProductDiscounts[]" value="0">
+                <input type="hidden" name="itemConfigKey[]" class="itemConfigKey" value="' . htmlspecialchars($configKey) . '">
+                <input type="hidden" name="itemAttributesJson[]" class="itemAttributesJson" value="' . htmlspecialchars($selectedAttributesJson) . '">
+                <input type="hidden" name="product_variant_ids[]" class="hiddenVariantId" value="' . htmlspecialchars($selectedVariantId ?: '') . '">
+                <input type="hidden" name="brand_ids[]" class="hiddenBrandId" value="' . htmlspecialchars($selectedBrandId ?: '') . '">
                 <td>
-                    <img class="pimgst" src="' .
-            asset($product->image_path ?: 'assets/adminPanel/images/dummy.png') .
-            '" alt="' .
-            $product->name .
-            '">
+                    <img class="pimgst" src="' . asset($product->image_path ?: 'assets/adminPanel/images/dummy.png') . '" alt="' . htmlspecialchars($product->name) . '" style="width: 45px; height: 45px; object-fit: cover; border-radius: 4px;">
                 </td>
-                <td>' .
-            $product->name .
-            '</td>
+                <td class="text-start">
+                    <div class="fw-bold">' . htmlspecialchars($product->name) . '</div>
+                    ' . $badgesHtml . '
+                </td>
                 <td>
                     <select class="form-select form-select-sm w-100" name="brandSelect[]">
                         <option value="">Select Brand</option>
                         ' .
             $brandList
-                ->map(function ($brand) use ($product) {
-                    return '<option value="' .
-                        $brand->id .
-                        '" ' .
-                        ($product->brand_id == $brand->id ? 'selected' : '') .
-                        '>' .
-                        $brand->name .
-                        '</option>';
+                ->map(function ($brand) use ($product, $selectedBrandId) {
+                    $isSel = ($selectedBrandId == $brand->id) || ($product->brand_id == $brand->id);
+                    return '<option value="' . $brand->id . '" ' . ($isSel ? 'selected' : '') . '>' . htmlspecialchars($brand->name) . '</option>';
                 })
                 ->implode('') .
             '
                     </select>
                 </td>
                <td>
-                    <select class="form-select form-select-sm w-100 variantSelect"              
-                     name="variantSelect[]" onchange="onVariantChange(this)">
+                    <select class="form-select form-select-sm w-100 variantSelect" name="variantSelect[]" onchange="onVariantChange(this)">
                         <option value="" data-price="0">Custom</option>
                         ' .
             $product->productVariants
-                ->map(function ($pv) {
-                    return '<option value="' .
-                        $pv->id .
-                        '" data-price="' .
-                        $pv->price .
-                        '">' .
-                        $pv->variant->pack_size .
-                        '</option>';
+                ->map(function ($pv) use ($selectedVariantId) {
+                    $isSel = ($selectedVariantId == $pv->id);
+                    return '<option value="' . $pv->id . '" data-price="' . $pv->price . '" ' . ($isSel ? 'selected' : '') . '>' . htmlspecialchars($pv->variant->pack_size ?? $pv->variant_id) . '</option>';
                 })
                 ->implode('') .
             '
                     </select>
                 </td>
                 <td>
-                    <input type="number" class="form-control form-control-sm w-100 itemPrice" name="itemPrice[]" value="0" step="any" min="1" oninput="calculateTotal()">
+                    <input type="number" class="form-control form-control-sm w-100 itemPrice" name="itemPrice[]" value="' . $unitPrice . '" step="any" min="0" oninput="calculateTotal()">
                 </td>
                 <td>
-                    <input type="number" class="form-control form-control-sm w-100 itemQtyInput" value="1" min="1" oninput="calculateTotal()">
+                    <input type="number" class="form-control form-control-sm w-100 itemQtyInput" value="' . $qty . '" min="1" oninput="calculateTotal()">
                 </td>
-                <td class="itemTotalPrice">0</td>
+                <td class="itemTotalPrice">' . $itemTotal . '</td>
                 <td>
-                    <i class="lni lni-trash" style="cursor: pointer;" onclick="removeItem(this)"></i>
+                    <i class="lni lni-trash text-danger fs-5" style="cursor: pointer;" onclick="removeItem(this)"></i>
                 </td>
             </tr>';
 

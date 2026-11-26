@@ -187,7 +187,43 @@
 
                             <tr>
                                 <td>{{ $key + 1 }}</td>
-                                <td class="align-left">{{ $item->productInfo->name }}</td>
+                                <td class="align-left">
+                                    {{ $item->productInfo->name }}
+                                    @if(!empty($item->selected_attributes))
+                                        <div style="font-size: 11px; color: #555; margin-top: 3px;">
+                                            @php
+                                                $attrs = is_string($item->selected_attributes) ? json_decode($item->selected_attributes, true) : $item->selected_attributes;
+                                            @endphp
+                                            @if(is_array($attrs))
+                                                @php
+                                                    $displayMap = [
+                                                        'pack_size' => 'Pack',
+                                                        'size' => 'Size',
+                                                        'lid_name' => 'Lid',
+                                                        'color' => 'Color',
+                                                        'option' => 'Option'
+                                                    ];
+                                                    $hasPrinted = false;
+                                                @endphp
+                                                @foreach($displayMap as $mKey => $mLabel)
+                                                    @if(!empty($attrs[$mKey]))
+                                                        @php $hasPrinted = true; @endphp
+                                                        <span style="display: inline-block; background: #eef2f5; padding: 1px 6px; border-radius: 3px; margin-right: 4px; font-size: 10px;">
+                                                            <strong>{{ $mLabel }}:</strong> {{ $attrs[$mKey] }}
+                                                        </span>
+                                                    @endif
+                                                @endforeach
+                                                @if(!$hasPrinted && !empty($attrs['summary']))
+                                                    <span style="display: inline-block; background: #eef2f5; padding: 1px 6px; border-radius: 3px; font-size: 10px;">
+                                                        {{ $attrs['summary'] }}
+                                                    </span>
+                                                @endif
+                                            @else
+                                                <span style="font-size: 10px;">{{ $item->selected_attributes }}</span>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </td>
 
                                 {{-- Per PC Price (Invoice only) --}}
                                 @if (in_array($pdfIndex, [1, 2]))

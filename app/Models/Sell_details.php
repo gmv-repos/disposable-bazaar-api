@@ -13,6 +13,7 @@ class Sell_details extends Model
         'product_id',
         'product_variant_id',
         'brand_id',
+        'selected_attributes',
         'sell_id',
         'unit_product_cost',
         'unit_sell_price',
@@ -30,6 +31,10 @@ class Sell_details extends Model
         'deleted_by',
     ];
 
+    protected $casts = [
+        'selected_attributes' => 'array',
+    ];
+
     public function productInfo()
     {
         return $this->belongsTo(Product::class, 'product_id', 'id');
@@ -42,5 +47,10 @@ class Sell_details extends Model
     public function sellProduct()
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function productVariant()
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id', 'id');
     }
 }

@@ -22,13 +22,49 @@
         <input type="hidden" name="salesOrderItemIDs[]" value="{{ $salesOrderItem->id }}">
         <input type="hidden" name="itemID[]" class="itemID" value="{{ $productinfo->id }}">
         <input type="hidden" class="availableQuantity" value="{{ $productinfo->available_quantity }}">
+        @php
+            $attrs = is_string($salesOrderItem->selected_attributes) ? json_decode($salesOrderItem->selected_attributes, true) : $salesOrderItem->selected_attributes;
+            $attrsJson = !empty($attrs) ? (is_array($attrs) ? json_encode($attrs) : $attrs) : '';
+            $configKey = !empty($attrs['config_key']) ? $attrs['config_key'] : ('so_' . $salesOrderItem->id);
+            $summary = !empty($attrs['summary']) ? $attrs['summary'] : '';
+        @endphp
+        <input type="hidden" name="itemConfigKey[]" class="itemConfigKey" value="{{ $configKey }}">
+        <input type="hidden" name="itemAttributesJson[]" class="itemAttributesJson" value="{{ $attrsJson }}">
+        <input type="hidden" name="itemAttributesSummary[]" class="itemAttributesSummary" value="{{ $summary }}">
 
         <td>
             <img class="pimgst" src="{{ asset($productinfo->image_path ?: 'assets/adminPanel/images/dummy.png') }}"
                 alt="{{$productinfo->name}}">
         </td>
-        <td>
-            {{ $productinfo->name }}
+        <td class="text-start">
+            <div class="fw-bold">{{ $productinfo->name }}</div>
+            @if(!empty($attrs) && is_array($attrs))
+                <div class="selected-attrs mt-1 d-flex flex-wrap gap-1">
+                    @php
+                        $displayMap = [
+                            'pack_size' => 'Pack',
+                            'size' => 'Size',
+                            'lid_name' => 'Lid',
+                            'color' => 'Color',
+                            'option' => 'Option'
+                        ];
+                        $hasPrinted = false;
+                    @endphp
+                    @foreach($displayMap as $mKey => $mLabel)
+                        @if(!empty($attrs[$mKey]))
+                            @php $hasPrinted = true; @endphp
+                            <span class="badge border" style="font-size: 11px; {{ $mKey === 'lid_name' ? 'color: #1E7773; background-color: #e6f4f3; border-color: #a3d9d6 !important;' : 'background-color: #f8f9fa; color: #212529;' }}">
+                                <strong>{{ $mLabel }}:</strong> {{ $attrs[$mKey] }}
+                            </span>
+                        @endif
+                    @endforeach
+                    @if(!$hasPrinted && !empty($attrs['summary']))
+                        <span class="badge bg-light text-dark border" style="font-size: 11px;">
+                            {{ $attrs['summary'] }}
+                        </span>
+                    @endif
+                </div>
+            @endif
         </td>
         <td>
             <select class="form-select form-select-sm itemBrand" name="itemBrand[]">

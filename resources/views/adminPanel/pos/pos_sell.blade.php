@@ -169,7 +169,14 @@
                                                     data-bs-toggle="dropdown" aria-expanded="false">Settings
                                                 </button>
                                                 <ul class="dropdown-menu" style="">
-
+                                                    <li>
+                                                        <button type="button" class="dropdown-item"
+                                                            onclick="showSellDetailModal('{{ $sell->id }}')">
+                                                            <i class="lni lni-eye"
+                                                                style="font-size: 18px;color: #008cff;"></i>
+                                                            View Details
+                                                        </button>
+                                                    </li>
                                                     <li>
                                                         <button type="button" class="dropdown-item"
                                                             onclick="showAllocateToRiderModal('{{ $sell->id }}')">
@@ -259,6 +266,24 @@
             </div>
         </div>
 
+        {{-- Sell Details Modal --}}
+        <div class="modal fade" id="sellDetailModal" tabindex="-1" aria-labelledby="sellDetailModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="sellDetailModalLabel">Order Details</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body" id="sellDetailModalBody">
+                        {{-- Loaded via AJAX --}}
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
     </div>
     <!--end page wrapper -->
 @endsection
@@ -331,6 +356,25 @@
         function showAllocateToRiderModal(sell_id) {
             $('#sell_id').val(sell_id);
             $('#allocateModal').modal('show');
+        }
+
+        function showSellDetailModal(sell_id) {
+            $('#sellDetailModalBody').html('<div class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></div>');
+            $('#sellDetailModal').modal('show');
+            $.ajax({
+                url: "/admin/pos/sell/details/" + sell_id,
+                type: "GET",
+                success: function(res) {
+                    if(res.status === 'success') {
+                        $('#sellDetailModalBody').html(res.html);
+                    } else {
+                        $('#sellDetailModalBody').html('<p class="text-danger">Failed to load order details</p>');
+                    }
+                },
+                error: function() {
+                    $('#sellDetailModalBody').html('<p class="text-danger">Error loading order details</p>');
+                }
+            });
         }
 
         function toggleSellsActionButtonsRow() {

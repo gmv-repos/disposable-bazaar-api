@@ -475,6 +475,9 @@ Route::prefix('admin')->group(function () {
 
         Route::get('/pos/product/src/get', [PosController::class, 'postProductSearch'])->name('admin.pos.product.src');
 
+        Route::get('/pos/product/attributes', [PosController::class, 'getProductAttributes'])->name('admin.pos.product.attributes');
+        Route::get('/pos/sell/details/{id}', [PosController::class, 'getSellDetails'])->name('admin.pos.sell.details');
+
         Route::get('/pos/sell/item/get', [PosController::class, 'sellItemGet'])->name('admin.pos.sell.item.get');
 
         // Route::get('/pos/sell/item/variant/get/to-order-list', [PosController::class, 'sellItemVariantGetToOrderList'])->name('admin.pos.sell.item.variant.get.to.order.list');

@@ -48,7 +48,39 @@
                                             <tbody>
                                                 @foreach ($salesOrder->items as $salesOrderItem)
                                                     <tr class="bg-white text-dark">
-                                                        <td>{{ $salesOrderItem->product->name }}</td>
+                                                        <td>
+                                                            <div class="fw-bold">{{ $salesOrderItem->product->name }}</div>
+                                                            @if(!empty($salesOrderItem->selected_attributes))
+                                                                <div class="selected-attrs mt-1 d-flex flex-wrap gap-1">
+                                                                    @php
+                                                                        $attrs = is_string($salesOrderItem->selected_attributes) ? json_decode($salesOrderItem->selected_attributes, true) : $salesOrderItem->selected_attributes;
+                                                                        $displayMap = [
+                                                                            'pack_size' => 'Pack',
+                                                                            'size' => 'Size',
+                                                                            'lid_name' => 'Lid',
+                                                                            'color' => 'Color',
+                                                                            'option' => 'Option'
+                                                                        ];
+                                                                        $hasPrinted = false;
+                                                                    @endphp
+                                                                    @if(is_array($attrs))
+                                                                        @foreach($displayMap as $mKey => $mLabel)
+                                                                            @if(!empty($attrs[$mKey]))
+                                                                                @php $hasPrinted = true; @endphp
+                                                                                <span class="badge border" style="font-size: 10px; {{ $mKey === 'lid_name' ? 'color: #1E7773; background-color: #e6f4f3; border-color: #a3d9d6 !important;' : 'background-color: #f8f9fa; color: #212529;' }}">
+                                                                                    <strong>{{ $mLabel }}:</strong> {{ $attrs[$mKey] }}
+                                                                                </span>
+                                                                            @endif
+                                                                        @endforeach
+                                                                        @if(!$hasPrinted && !empty($attrs['summary']))
+                                                                            <span class="badge bg-light text-dark border" style="font-size: 10px;">
+                                                                                {{ $attrs['summary'] }}
+                                                                            </span>
+                                                                        @endif
+                                                                    @endif
+                                                                </div>
+                                                            @endif
+                                                        </td>
                                                         <td>{{ $salesOrderItem->brand->name ?? "N/A" }}</td>
                                                         <td>{{ $salesOrderItem->itemVariant->variant->pack_size ?? "custom" }}</td>
                                                         <td>{{ number_format($salesOrderItem->sell_price, 2) }}</td>

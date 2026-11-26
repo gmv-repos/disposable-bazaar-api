@@ -35,5 +35,9 @@ class AppServiceProvider extends ServiceProvider
         View::share('company_info_share', $companydata);
 
         Paginator::useBootstrapFive();
+
+        if (!file_exists(public_path('build/manifest.json')) && file_exists(public_path('build/.vite/manifest.json'))) {
+            app(\Illuminate\Foundation\Vite::class)->useManifestFilename('.vite/manifest.json');
+        }
     }
 }

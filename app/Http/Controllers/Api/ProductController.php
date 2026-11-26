@@ -801,6 +801,7 @@ class ProductController extends Controller
                 return [
                     'id' => $product->id,
                     'unit_type' => $product->unit_type,
+                    'image_path' => $product->image_path,
                     'slug' => $product->slug,
                     'name' => $product->name,
                     'category_id' => $product->category_id,
@@ -845,6 +846,7 @@ class ProductController extends Controller
         $productSizList = Product::select('size')->whereNotNull('size')->where('status', 1)->where('deleted', 0)->get();
         return response()->json($productSizList);
     }
+
     public function productColorList(Request $request)
     {
         $productSizList = Product::select('color')

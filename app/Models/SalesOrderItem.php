@@ -11,6 +11,10 @@ class SalesOrderItem extends Model
 
     protected $guarded = [];
 
+    protected $casts = [
+        'selected_attributes' => 'array',
+    ];
+
     public function order()
     {
         return $this->belongsTo(SalesOrder::class, 'sales_order_id');
